@@ -20,8 +20,11 @@ const allowedOrigins = [
   'http://localhost:5174',
   'https://modernservices.org.uk',
   'http://modernservices.org.uk',
-  'https://www.modernservices.org.uk'
-];
+  'https://www.modernservices.org.uk',
+  // Vercel deployment URLs (will be added dynamically)
+  process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null,
+  process.env.FRONTEND_URL || null
+].filter(Boolean); // Remove null values
 
 // CORS configuration
 const corsOptions = {
@@ -29,12 +32,26 @@ const corsOptions = {
     // Allow requests with no origin (like mobile apps or curl requests)
     if (!origin) return callback(null, true);
 
+    // Check if origin is in allowed list
     if (allowedOrigins.includes(origin)) {
-      callback(null, true);
-    } else {
-      console.warn(`Blocked by CORS: ${origin}`);
-      callback(new Error('Not allowed by CORS'));
+      return callback(null, true);
     }
+
+    // Allow Vercel preview deployments (*.vercel.app)
+    if (origin && origin.endsWith('.vercel.app')) {
+      return callback(null, true);
+    }
+
+    // Allow custom Vercel domains if configured
+    if (process.env.ALLOWED_ORIGINS) {
+      const additionalOrigins = process.env.ALLOWED_ORIGINS.split(',');
+      if (additionalOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+    }
+
+    console.warn(`Blocked by CORS: ${origin}`);
+    callback(new Error('Not allowed by CORS'));
   },
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
@@ -138,20 +155,24 @@ app.use((err, req, res, next) => {
 const PORT = process.env.PORT || 5000;
 const NODE_ENV = process.env.NODE_ENV || 'development';
 
-// Start server
-app.listen(PORT, () => {
-  console.log(`🚀 Server running in ${NODE_ENV} mode on port ${PORT}`);
-  console.log(`📍 API available at http://localhost:${PORT}/api`);
-});
-
-// Graceful shutdown
-process.on('SIGTERM', () => {
-  console.log('SIGTERM signal received: closing HTTP server');
-  mongoose.connection.close(() => {
-    console.log('MongoDB connection closed');
-    process.exit(0);
+// Only start server if not on Vercel (Vercel handles the server)
+if (process.env.VERCEL !== '1') {
+  app.listen(PORT, () => {
+    console.log(`🚀 Server running in ${NODE_ENV} mode on port ${PORT}`);
+    console.log(`📍 API available at http://localhost:${PORT}/api`);
   });
-});
+
+  // Graceful shutdown
+  process.on('SIGTERM', () => {
+    console.log('SIGTERM signal received: closing HTTP server');
+    mongoose.connection.close(() => {
+      console.log('MongoDB connection closed');
+      process.exit(0);
+    });
+  });
+} else {
+  console.log('✅ Server configured for Vercel deployment');
+}
 
 module.exports = app;
 
